@@ -15,8 +15,7 @@ The predictions help in predictive maintenance by estimating how many operating 
 
 ## Dataset
 
-### FEMTO Bearing Dataset (IEEE PHM 2012)
-- Source: IEEE PHM 2012 Prognostics Challenge
+### FEMTO Bearing Dataset
 - Contains vibration data from accelerated life tests on bearings
 - Each file contains horizontal and vertical acceleration signals
 - Sampling frequency: 25,600 Hz

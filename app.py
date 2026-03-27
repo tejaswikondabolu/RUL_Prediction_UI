@@ -1,6 +1,6 @@
 """
 app.py — RUL Prediction Dashboard (Optimised)
-FEMTO Bearing Dataset · IEEE PHM 2012
+FEMTO Bearing Dataset · IEEE
 Run: streamlit run app.py
 """
 import tempfile, os, sys, warnings
@@ -16,6 +16,7 @@ from sklearn.preprocessing import StandardScaler, MinMaxScaler
 
 from src.feature_extraction import extract_features, extract_all_features
 from src.model_loader import load_model
+from src.xai import RULExplainer, get_model_type
 
 WINDOW_SIZE = 20
 MAX_RUL_CAP = 125
@@ -126,7 +127,7 @@ with st.sidebar:
                   -webkit-background-clip:text;-webkit-text-fill-color:transparent;'>
         ⚙️ RUL PREDICTOR</div>
       <div style='font-size:9px;color:#2d4a6e;letter-spacing:.18em;
-                  text-transform:uppercase;margin-top:3px;'>FEMTO · PHM 2012</div>
+                  text-transform:uppercase;margin-top:3px;'>FEMTO Dataset</div>
     </div><hr style='border-color:#162035;margin:0 0 14px'>
     """, unsafe_allow_html=True)
 
@@ -172,7 +173,7 @@ st.markdown("""
                -webkit-background-clip:text;-webkit-text-fill-color:transparent;'>
     Prediction Dashboard</span></h1>
 <p style='color:#2d4a6e;font-size:12px;margin-bottom:16px;'>
-  FEMTO Bearing Dataset · TCN / GRU / LSTM / Transformer · IEEE PHM 2012</p>
+  FEMTO Bearing Dataset · TCN / GRU / LSTM / Transformer</p>
 <hr style='border-color:#162035;margin-bottom:18px'>
 """, unsafe_allow_html=True)
 
@@ -190,7 +191,7 @@ with mcol:
 st.markdown("<br>", unsafe_allow_html=True)
 
 # ── Tabs ──────────────────────────────────────────────────────────────────────
-tab1, tab2, tab3 = st.tabs(["🔧 Synthetic Signal","🔬 Manual Features","📂 Real CSV"])
+tab1, tab2, tab3, tab4 = st.tabs(["🔧 Synthetic Signal","🔬 Manual Features","📂 Real CSV","🧠 Explainable AI"])
 
 # ════════ TAB 1 ════════
 with tab1:
@@ -320,6 +321,120 @@ with tab3:
                     st.session_state.history.append({"Run":len(st.session_state.history)+1,
                         "RUL (cycles)":round(rr,2),"RUL (%)":round(rn*100,1),"Source":"Real CSV"})
 
+# ════════ TAB 4 ════════
+with tab4:
+    st.markdown('<div class="info-box">Explain model predictions using SHAP, Integrated Gradients, LIME, and more.</div>',
+                unsafe_allow_html=True)
+    
+    if not st.session_state.model:
+        st.warning("⚠️ Upload a model first to use XAI features.")
+    elif st.session_state.last_rul is None:
+        st.info("ℹ️ Make a prediction first in any tab, then come here to explain it.")
+    else:
+        rul_norm, rul_raw, active_win = st.session_state.last_rul
+        xai_method = st.selectbox("Select XAI Method", 
+            ["SHAP Values", "Integrated Gradients", "Feature Perturbation", "LIME Explanation"])
+        
+        xai_exp = RULExplainer(st.session_state.model, DEVICE)
+        
+        if xai_method == "SHAP Values":
+            with st.spinner("Computing SHAP values (may take ~30s)..."):
+                try:
+                    shap_vals = xai_exp.shap_explanation(active_win)
+                    shap_avg = shap_vals[:active_win.shape[1]]
+                    flbls = [f"H·{l}" for l in FLABELS] + [f"V·{l}" for l in FLABELS] + ["pad"]
+                    nonzero_mask = np.abs(shap_avg) > 1e-6
+                    nonzero_flbls = [flbls[i] for i in range(len(shap_avg)) if nonzero_mask[i]]
+                    nonzero_shap = shap_avg[nonzero_mask]
+                    fig_shap = go.Figure(go.Bar(
+                        x=nonzero_flbls, y=nonzero_shap,
+                        marker_color=['#00c6ff' if v >= 0 else '#ef4444' for v in nonzero_shap],
+                        hovertemplate='%{x}<br>SHAP: %{y:.4f}<extra></extra>'
+                    ))
+                    fig_shap.update_layout(title="SHAP Feature Attribution (Non-zero)", xaxis_tickangle=-55)
+                    st.plotly_chart(dark_fig(fig_shap, 300), use_container_width=True)
+                    st.markdown("**Top Important Features:**")
+                    sorted_idx = np.argsort(np.abs(nonzero_shap))[::-1][:5]
+                    for i in sorted_idx:
+                        st.markdown(f"- **{nonzero_flbls[i]}**: {nonzero_shap[i]:.4f}")
+                except Exception as e:
+                    st.error(f"SHAP error: {e}")
+        
+        elif xai_method == "Integrated Gradients":
+            with st.spinner("Computing Integrated Gradients..."):
+                try:
+                    ig_vals, delta = xai_exp.integrated_gradients(active_win)
+                    if ig_vals.ndim == 2:
+                        ig_avg = np.mean(ig_vals, axis=0)
+                    else:
+                        ig_avg = ig_vals[:active_win.shape[1]]
+                    flbls = [f"H·{l}" for l in FLABELS] + [f"V·{l}" for l in FLABELS] + ["pad"]
+                    nonzero_mask = np.abs(ig_avg) > 1e-6
+                    nonzero_flbls = [flbls[i] for i in range(len(ig_avg)) if nonzero_mask[i]]
+                    nonzero_ig = ig_avg[nonzero_mask]
+                    fig_ig = go.Figure(go.Bar(
+                        x=nonzero_flbls, y=nonzero_ig,
+                        marker_color=['#7b61ff' if v >= 0 else '#f59e0b' for v in nonzero_ig],
+                        hovertemplate='%{x}<br>IG: %{y:.4f}<extra></extra>'
+                    ))
+                    fig_ig.update_layout(title="Integrated Gradients (Non-zero)", xaxis_tickangle=-55)
+                    st.plotly_chart(dark_fig(fig_ig, 300), use_container_width=True)
+                    st.markdown(f"**Convergence Delta:** {delta:.6f}")
+                except Exception as e:
+                    st.error(f"IG error: {e}")
+        
+        elif xai_method == "Feature Perturbation":
+            st.info("Select a feature to see how perturbation affects prediction.")
+            flbls_all = [f"H·{l}" for l in FLABELS] + [f"V·{l}" for l in FLABELS] + ["pad"]
+            pert_feat = st.selectbox("Feature to Perturb", flbls_all, index=1)
+            feat_idx = flbls_all.index(pert_feat)
+            with st.spinner("Running perturbation analysis..."):
+                try:
+                    scores, orig_val = xai_exp.feature_perturbation(active_win, feat_idx)
+                    pert_range = np.linspace(-2, 2, 20)
+                    fig_pert = go.Figure()
+                    fig_pert.add_trace(go.Scatter(
+                        x=pert_range, y=scores,
+                        mode='lines+markers', line=dict(color='#00c6ff'),
+                        name='Prediction'))
+                    orig_idx = np.argmin(np.abs(pert_range - orig_val))
+                    fig_pert.add_vline(x=orig_val, line_dash="dash", line_color="#7b61ff",
+                                       annotation_text=f"Original: {orig_val:.3f}", annotation_position="top right")
+                    fig_pert.update_layout(title=f"Prediction vs {pert_feat} Perturbation",
+                                           xaxis_title=f"{pert_feat} Value", yaxis_title="Predicted RUL")
+                    st.plotly_chart(dark_fig(fig_pert, 280), use_container_width=True)
+                    
+                    impact = max(scores) - min(scores)
+                    st.markdown(f"**Impact Score:** {impact:.4f}")
+                except Exception as e:
+                    st.error(f"Perturbation error: {e}")
+        
+        elif xai_method == "LIME Explanation":
+            with st.spinner("Computing LIME explanation..."):
+                try:
+                    lime_vals = xai_exp.lime_explanation(active_win)
+                    lime_vals_sorted = sorted(lime_vals, key=lambda x: abs(x[1]), reverse=True)[:15]
+                    fig_lime = go.Figure(go.Bar(
+                        x=[x[0] for x in lime_vals_sorted],
+                        y=[abs(x[1]) for x in lime_vals_sorted],
+                        marker_color='#7b61ff',
+                        hovertemplate='%{x}<br>Weight: %{y:.4f}<extra></extra>'
+                    ))
+                    fig_lime.update_layout(title="LIME Feature Importance (Top 15)", xaxis_tickangle=-45)
+                    st.plotly_chart(dark_fig(fig_lime, 280), use_container_width=True)
+                    st.markdown("**LIME Explanation:**")
+                    for fname, weight in lime_vals_sorted[:10]:
+                        sign = "+" if weight >= 0 else "-"
+                        st.markdown(f"- {sign} {fname}: {abs(weight):.4f}")
+                except Exception as e:
+                    st.error(f"LIME error: {e}")
+        
+        st.markdown("---")
+        model_type = get_model_type(st.session_state.model)
+        st.markdown(f"**Model Type:** {model_type.upper()}")
+        if model_type in ['transformer', 'attention']:
+            st.info("ℹ️ This model uses attention layers. Consider visualizing attention weights for temporal explanations.")
+
 # ── Results ───────────────────────────────────────────────────────────────────
 st.markdown("---")
 st.markdown("## 📊 Results")
@@ -420,5 +535,5 @@ else:
 st.markdown("""
 <hr style='border-color:#162035;margin:36px 0 10px'>
 <div style='text-align:center;font-size:10px;color:#1e3050;letter-spacing:.1em;'>
-  FEMTO BEARING RUL PREDICTOR · IEEE PHM 2012 · PyTorch · Streamlit
+  FEMTO BEARING RUL PREDICTOR · PyTorch · Streamlit
 </div>""", unsafe_allow_html=True)
