@@ -349,9 +349,15 @@ with tab4:
                     fig_shap = go.Figure(go.Bar(
                         x=nonzero_flbls, y=nonzero_shap,
                         marker_color=['#00c6ff' if v >= 0 else '#ef4444' for v in nonzero_shap],
+                        text=[f"{v:.4f}" for v in nonzero_shap],
+                        textposition='outside',
                         hovertemplate='%{x}<br>SHAP: %{y:.4f}<extra></extra>'
                     ))
-                    fig_shap.update_layout(title="SHAP Feature Attribution (Non-zero)", xaxis_tickangle=-55)
+                    fig_shap.update_layout(
+                        title="SHAP Feature Attribution (Non-zero)",
+                        xaxis_tickangle=-55,
+                        margin=dict(l=10, r=10, t=36, b=70)
+                    )
                     st.plotly_chart(dark_fig(fig_shap, 300), use_container_width=True)
                     st.markdown("**Top Important Features:**")
                     sorted_idx = np.argsort(np.abs(nonzero_shap))[::-1][:5]
@@ -377,7 +383,11 @@ with tab4:
                         marker_color=['#7b61ff' if v >= 0 else '#f59e0b' for v in nonzero_ig],
                         hovertemplate='%{x}<br>IG: %{y:.4f}<extra></extra>'
                     ))
-                    fig_ig.update_layout(title="Integrated Gradients (Non-zero)", xaxis_tickangle=-55)
+                    fig_ig.update_layout(
+                        title="Integrated Gradients (Non-zero)",
+                        xaxis_tickangle=-55,
+                        margin=dict(l=10, r=10, t=36, b=70)
+                    )
                     st.plotly_chart(dark_fig(fig_ig, 300), use_container_width=True)
                     st.markdown(f"**Convergence Delta:** {delta:.6f}")
                 except Exception as e:
@@ -420,7 +430,11 @@ with tab4:
                         marker_color='#7b61ff',
                         hovertemplate='%{x}<br>Weight: %{y:.4f}<extra></extra>'
                     ))
-                    fig_lime.update_layout(title="LIME Feature Importance (Top 15)", xaxis_tickangle=-45)
+                    fig_lime.update_layout(
+                        title="LIME Feature Importance (Top 15)",
+                        xaxis_tickangle=-45,
+                        margin=dict(l=10, r=10, t=36, b=60)
+                    )
                     st.plotly_chart(dark_fig(fig_lime, 280), use_container_width=True)
                     st.markdown("**LIME Explanation:**")
                     for fname, weight in lime_vals_sorted[:10]:
@@ -499,7 +513,11 @@ if st.session_state.last_rul is not None:
         fbar   = go.Figure(go.Bar(x=flbls,y=row0,
                                    marker_color=['#00c6ff' if abs(v)<1 else '#7b61ff' for v in row0],
                                    hovertemplate='%{x}<br>%{y:.4f}<extra></extra>'))
-        fbar.update_layout(title="Feature Values — Timestep 1",xaxis_tickangle=-55)
+        fbar.update_layout(
+            title="Feature Values — Timestep 1",
+            xaxis_tickangle=-55,
+            margin=dict(l=10, r=10, t=36, b=70)
+        )
         st.plotly_chart(dark_fig(fbar,270),use_container_width=True)
 
     if st.session_state.history:
